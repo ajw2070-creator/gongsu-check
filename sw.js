@@ -1,4 +1,4 @@
-const CACHE_NAME = "gongsu-check-v36";
+const CACHE_NAME = "gongsu-check-v37";
 const ASSETS = [
   "./",
   "./index.html",

@@ -1298,7 +1298,87 @@
     reader.readAsText(file);
   }
 
+  // ---------- past-year gongsu sheet ----------
+  // Once a new year starts, every earlier year that still has records gets its data kept
+  // in a read-mostly "공수표" tab (nothing is ever deleted or archived away).
+  const archiveState = { year: null, amountView: false };
+
+  function getPastYears() {
+    const cur = Number(todayStr().slice(0, 4));
+    const years = new Set();
+    loadRecords().forEach((r) => {
+      const y = Number(String(r.date).slice(0, 4));
+      if (Number.isFinite(y) && y < cur) years.add(y);
+    });
+    return [...years].sort((a, b) => b - a);
+  }
+
+  function refreshArchiveNav() {
+    const years = getPastYears();
+    const btn = document.getElementById("nav-archive");
+    btn.style.display = years.length ? "" : "none";
+    if (years.length) {
+      if (!years.includes(archiveState.year)) archiveState.year = years[0];
+      btn.querySelector("span").textContent = `${years[0]} 공수표`;
+    }
+    return years;
+  }
+
+  function renderArchive() {
+    const years = refreshArchiveNav();
+    if (!years.length) { switchView("input"); return; }
+    const year = archiveState.year;
+    const chips = document.getElementById("archive-year-chips");
+    chips.innerHTML = "";
+    chips.style.display = years.length > 1 ? "flex" : "none";
+    years.forEach((y) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "company-chip" + (y === year ? " selected" : "");
+      if (y === year) b.style.background = "var(--accent)";
+      b.textContent = `${y}년`;
+      b.addEventListener("click", () => { archiveState.year = y; renderArchive(); updateHeader(); });
+      chips.appendChild(b);
+    });
+
+    const records = loadRecords().filter((r) => String(r.date).startsWith(year + "-"));
+    const total = records.reduce((s, r) => s + r.gongsu, 0);
+    document.getElementById("archive-label").textContent = `${year}년 합계`;
+    document.getElementById("archive-total").textContent =
+      archiveState.amountView ? formatWon(calcRecordsAmount(records)) : formatGongsuUnit(total);
+    document.getElementById("archive-sub").textContent = `${records.length}건`;
+    const toggle = document.getElementById("archive-amount-toggle");
+    toggle.textContent = archiveState.amountView ? "공수보기" : "금액보기";
+    toggle.classList.toggle("active", archiveState.amountView);
+
+    const list = document.getElementById("archive-month-list");
+    list.innerHTML = "";
+    for (let m = 1; m <= 12; m++) {
+      const mm = String(m).padStart(2, "0");
+      const monthRecs = records.filter((r) => r.date.slice(5, 7) === mm);
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "archive-row" + (monthRecs.length ? "" : " empty");
+      const dots = [...new Set(monthRecs.map((r) => r.companyId))]
+        .map((id) => getCompanyById(id))
+        .filter(Boolean)
+        .map((c) => `<span class="record-dot" style="background:${c.color}"></span>`).join("");
+      const sum = monthRecs.reduce((s, r) => s + r.gongsu, 0);
+      const value = !monthRecs.length ? "–" : archiveState.amountView ? formatWon(calcRecordsAmount(monthRecs)) : formatGongsuUnit(sum);
+      row.innerHTML = `<span class="archive-month">${m}월</span><span class="archive-dots">${dots}</span><span class="archive-value">${value}</span>`;
+      if (monthRecs.length) {
+        row.addEventListener("click", () => { monthState.ym = `${year}-${mm}`; switchView("month"); });
+      } else {
+        row.disabled = true;
+      }
+      list.appendChild(row);
+    }
+    renderSummaryByCompany(document.getElementById("archive-company-summary"), records, { showAmountToggle: true });
+  }
+
   function renderCurrentView() {
+    refreshArchiveNav();
+    if (currentView === "archive") renderArchive();
     if (currentView === "input") {
       renderCalendar();
       renderSelectedDateHeading();
@@ -1311,6 +1391,11 @@
   }
 
   function switchView(view, slideDir) {
+    // Opening the sheet tab always lands on the year its label names (the latest past year).
+    if (view === "archive" && currentView !== "archive") {
+      const latest = getPastYears()[0];
+      if (latest) archiveState.year = latest;
+    }
     currentView = view;
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("active", "slide-in-right", "slide-in-left"));
     const el = document.getElementById("view-" + view);
@@ -1326,6 +1411,7 @@
   function updateHeader() {
     const titles = { input: "공수체크", month: "월별현황", stats: "전체통계", companies: "업체관리", settings: "설정", guide: "기능설명" };
     const hasNav = currentView === "input" || currentView === "month";
+    titles.archive = `${archiveState.year} 공수표`;
     document.getElementById("header-title").textContent =
       currentView === "input" ? monthShort(calendarState.ym) : titles[currentView];
     document.getElementById("hdr-prev").style.display = hasNav ? "" : "none";
@@ -1360,12 +1446,17 @@
   }
 
   // ---------- edge-swipe tab switching ----------
-  const TAB_ORDER = ["input", "month", "stats", "companies"];
+  function getTabOrder() {
+    const order = ["input", "month", "stats", "companies"];
+    if (document.getElementById("nav-archive").style.display !== "none") order.push("archive");
+    return order;
+  }
   function switchToAdjacentTab(direction) {
-    const idx = TAB_ORDER.indexOf(currentView);
+    const order = getTabOrder();
+    const idx = order.indexOf(currentView);
     if (idx === -1) return;
-    const nextIdx = (idx + direction + TAB_ORDER.length) % TAB_ORDER.length;
-    switchView(TAB_ORDER[nextIdx], direction);
+    const nextIdx = (idx + direction + order.length) % order.length;
+    switchView(order[nextIdx], direction);
   }
 
   // ---------- edit modal ----------
@@ -1434,6 +1525,10 @@
     document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
 
     document.getElementById("settings-btn").addEventListener("click", () => switchView("settings"));
+    document.getElementById("archive-amount-toggle").addEventListener("click", () => {
+      archiveState.amountView = !archiveState.amountView;
+      renderArchive();
+    });
     document.getElementById("open-guide-btn").addEventListener("click", () => switchView("guide"));
 
     window.addEventListener("popstate", () => {
@@ -1509,6 +1604,7 @@
         applyDefaultGongsu();
       }
       lastSeenDay = now;
+      refreshArchiveNav();
       renderCalendar();
       renderSelectedDateHeading();
     }
