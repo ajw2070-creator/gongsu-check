@@ -977,13 +977,7 @@ input:focus { outline: 2.5px solid var(--accent); outline-offset: -2px; }
 [data-mark="fill"] .calendar-cell.has-rec.today .cell-day-num { background: var(--mark-ink); color: var(--mark); }
 .preview-cell { cursor: default; }
 
-/* input tab: summary cards, bottom-sheet style form */
 .input-summary-total-value, .total-value { font-family: 'Sora', 'Noto Sans KR', sans-serif; font-weight: 700; }
-#view-input > .card:not(.calendar-card) { border-radius: 24px; padding-top: 22px; position: relative; }
-#view-input > .card:not(.calendar-card)::before {
-  content: ""; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px;
-  margin-left: -20px; border-radius: 2px; background: var(--line, var(--border));
-}
 
 /* month / stats lists: flat rows instead of boxed items */
 .summary-item { border: 0; border-top: 1px solid var(--line, var(--border)); border-radius: 0; padding: 14px 4px; }
@@ -1004,3 +998,81 @@ input:focus { outline: 2.5px solid var(--accent); outline-offset: -2px; }
 .swatch.selected { box-shadow: 0 0 0 3px var(--card-bg), 0 0 0 5px var(--text); }
 .swatch-custom { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .swatch-custom input[type="color"] { width: 36px; height: 36px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+
+/* ---- header: month stepper + gear ---- */
+.header-actions { display: flex; align-items: center; }
+.header-month-nav { display: flex; align-items: center; }
+.header-month-label { font-family: 'Sora', sans-serif; font-size: 16px; font-weight: 700; }
+
+/* ---- input tab: chip row, flat calendar, fixed bottom sheet ---- */
+#view-input { padding-top: 4px; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 54vh); }
+.input-top-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.input-summary-total {
+  flex-direction: row; align-items: center; gap: 8px;
+  padding: 0 14px; height: 34px; border-radius: 17px;
+  background: var(--emphasis-bg); color: var(--emphasis-text);
+  border: var(--bw) solid var(--border); box-shadow: none;
+}
+.input-summary-total-label { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--emphasis-label); white-space: nowrap; }
+.input-summary-total-value { font-size: 14px; line-height: 1; color: var(--emphasis-accent); }
+.input-top-row .total-amount-btn {
+  height: 34px; border-radius: 17px; padding: 0 12px;
+  background: var(--card-bg); color: var(--text); border: 1px solid var(--line, var(--border));
+}
+.input-top-row .total-amount-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--border); }
+.calendar-company-filter { margin: 0 0 8px; padding-top: 0; border-top: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.calendar-company-filter::-webkit-scrollbar { display: none; }
+.calendar-company-filter .company-chip { flex-shrink: 0; }
+.calendar-flat { padding: 0 0 6px; }
+.calendar-flat .calendar-weekdays { padding: 6px 0 4px; }
+.calendar-flat .calendar-hint { display: none; }
+
+.sheet {
+  position: fixed;
+  left: 50%; transform: translateX(-50%);
+  width: 100%; max-width: 480px;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));
+  max-height: 52vh; overflow-y: auto;
+  z-index: 8;
+  background: var(--card-bg);
+  border: var(--bw) solid var(--border); border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -8px 24px rgba(43, 40, 35, 0.12);
+  padding: 22px 20px 16px;
+}
+[data-border="shadow"] .sheet { box-shadow: 0 -4px 0 var(--shadow-color); }
+.sheet-handle { position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line, var(--border)); }
+.sheet .field { margin-bottom: 12px; }
+.sheet .selected-date-heading { font-size: 18px; font-weight: 800; margin-bottom: 12px; }
+.sheet .gongsu-hint { display: none; }
+.sheet .primary-btn { width: 100%; height: 54px; font-size: 17px; border-radius: 14px; margin-top: 4px; }
+.sheet .gongsu-row input { height: 44px; }
+
+/* ---- month / stats ---- */
+.month-hero { margin-bottom: 14px; }
+.total-sub { font-size: 13px; color: var(--emphasis-label); }
+.mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; }
+.mini-cell {
+  aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600; border-radius: var(--cell-radius); color: var(--text);
+}
+.mini-cell.out-month { opacity: 0.3; }
+.mini-cell.has-rec { font-weight: 800; }
+.mini-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; font-size: 12px; color: var(--text-dim); }
+.mini-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.tile-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tile {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-height: 64px; padding: 10px 4px; border-radius: 14px; cursor: pointer;
+  background: var(--bg); color: var(--text-dim); border: 1px solid var(--line, var(--border)); font-family: inherit;
+}
+.tile.has-value { background: var(--accent); color: var(--accent-ink); border-color: var(--border); }
+.tile-month { font-size: 12px; font-weight: 500; }
+.tile-value { font-family: 'Sora', sans-serif; font-size: 16px; font-weight: 700; }
+
+/* ---- company cards: 2x2 facts ---- */
+.manage-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.manage-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--bg); }
+.manage-stat span { font-size: 12px; color: var(--text-dim); }
+.manage-stat b { font-size: 14px; font-weight: 700; }

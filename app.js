@@ -282,6 +282,10 @@
     const d = new Date(dateStr + "T00:00:00");
     return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAY[d.getDay()]})`;
   }
+  function monthShort(ym) {
+    const [y, m] = ym.split("-");
+    return `${y}. ${parseInt(m, 10)}`;
+  }
   function formatMonthLabel(ym) {
     const [y, m] = ym.split("-");
     return `${y}년 ${parseInt(m, 10)}월`;
@@ -806,7 +810,7 @@
 
   function renderCalendar() {
     renderCalendarCompanyFilter();
-    document.getElementById("cal-month-label").textContent = formatMonthLabel(calendarState.ym);
+    updateHeader();
     const sumsByDate = new Map();
     const companiesByDate = new Map();
     loadRecords().forEach((r) => {
@@ -879,8 +883,6 @@
     toggleBtn.textContent = inputSummaryAmountView ? "공수보기" : "금액보기";
     toggleBtn.classList.toggle("active", inputSummaryAmountView);
 
-    const entryCompany = getCompanyById(inputState.companyId);
-    document.getElementById("input-summary-company-name").textContent = entryCompany ? entryCompany.name : "업체 없음";
   }
 
   function selectDate(dateStr) {
@@ -951,7 +953,7 @@
   }
 
   function renderMonth() {
-    document.getElementById("month-label").textContent = formatMonthLabel(monthState.ym);
+    updateHeader();
     const records = loadRecords().filter((r) => r.date.slice(0, 7) === monthState.ym);
     const total = records.reduce((s, r) => s + r.gongsu, 0);
     document.getElementById("month-total").textContent = monthAmountView ? formatWon(calcRecordsAmount(records)) : formatGongsuUnit(total);
@@ -960,10 +962,70 @@
     toggleBtn.classList.toggle("active", monthAmountView);
     renderSummaryByCompany(document.getElementById("month-company-summary"), records, { showAmountToggle: true, showPayday: true });
     renderGroupedRecordList(document.getElementById("month-record-list"), records);
+    renderMonthMini(records);
+  }
+
+  // Whole month at a glance: each worked day is filled with its company's colour
+  // (several companies that day -> the summary-card colour).
+  function renderMonthMini(records) {
+    const grid = document.getElementById("month-mini-grid");
+    const legend = document.getElementById("month-legend");
+    const byDate = new Map();
+    records.forEach((r) => {
+      if (!byDate.has(r.date)) byDate.set(r.date, new Set());
+      byDate.get(r.date).add(r.companyId);
+    });
+    const multiColor = loadSettings().card;
+    grid.innerHTML = "";
+    getCalendarCells(monthState.ym).forEach(({ date, inMonth }) => {
+      const cell = document.createElement("div");
+      cell.className = "mini-cell" + (inMonth ? "" : " out-month");
+      cell.textContent = new Date(date + "T00:00:00").getDate();
+      const ids = inMonth ? byDate.get(date) : null;
+      if (ids) {
+        const only = ids.size === 1 ? getCompanyById([...ids][0]) : null;
+        const color = only ? only.color : multiColor;
+        cell.classList.add("has-rec");
+        cell.style.background = color;
+        cell.style.color = inkOn(color);
+      }
+      grid.appendChild(cell);
+    });
+    legend.innerHTML = "";
+    const used = new Set(records.map((r) => r.companyId));
+    loadCompanies().filter((c) => used.has(c.id)).forEach((c) => {
+      const item = document.createElement("span");
+      item.className = "mini-legend-item";
+      item.innerHTML = `<span class="record-dot" style="background:${c.color}"></span>${escapeHtml(c.name)}`;
+      legend.appendChild(item);
+    });
+  }
+
+  function renderStatsHero(records) {
+    document.getElementById("stats-total").textContent = formatGongsuUnit(records.reduce((s, r) => s + r.gongsu, 0));
+    document.getElementById("stats-sub").textContent = `${records.length}건`;
+    const year = Number(todayStr().slice(0, 4));
+    document.getElementById("stats-tiles-title").textContent = `${year}년 월별 한눈에`;
+    const sums = new Array(12).fill(0);
+    records.forEach((r) => { if (Number(r.date.slice(0, 4)) === year) sums[Number(r.date.slice(5, 7)) - 1] += r.gongsu; });
+    const grid = document.getElementById("stats-month-tiles");
+    grid.innerHTML = "";
+    sums.forEach((sum, i) => {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "tile" + (sum ? " has-value" : "");
+      tile.innerHTML = `<span class="tile-month">${i + 1}월</span><span class="tile-value">${sum ? formatGongsu(sum) : "–"}</span>`;
+      tile.addEventListener("click", () => {
+        monthState.ym = `${year}-${String(i + 1).padStart(2, "0")}`;
+        switchView("month");
+      });
+      grid.appendChild(tile);
+    });
   }
 
   function renderStats() {
     const records = loadRecords();
+    renderStatsHero(records);
     renderSummaryByCompany(document.getElementById("all-company-summary"), records, { showAmountToggle: true });
     renderMonthSummary(document.getElementById("all-month-summary"), records);
   }
@@ -981,20 +1043,17 @@
       const usedCount = records.filter((r) => r.companyId === c.id).length;
       const el = document.createElement("div");
       el.className = "manage-item";
-      const rateLabel = c.rate
-        ? `${c.rateType === "hourly" ? "시급" : "일급"} ${formatWon(c.rate)}`
-        : "단가 미설정";
-      const tripLabel = c.hasTrip && c.tripRate ? ` · 출장 ${formatWon(c.tripRate)}` : "";
-      const paydayLabel = c.paydayEnabled
-        ? `<div class="manage-item-rate">매달 ${c.payday}일 입금 · ${c.taxType === "business" ? "개인사업자 (부가세 별도)" : "프리랜서 (3.3% 원천징수)"}</div>`
-        : "";
       el.innerHTML = `
         <div class="manage-item-top">
           <span class="record-dot" style="background:${c.color}"></span>
           <span class="manage-name">${escapeHtml(c.name)}</span>
         </div>
-        <div class="manage-item-rate">${rateLabel}${tripLabel}</div>
-        ${paydayLabel}
+        <div class="manage-stats">
+          <div class="manage-stat"><span>${c.rateType === "hourly" ? "시급" : "일급"}</span><b>${c.rate ? formatWon(c.rate) : "미설정"}</b></div>
+          <div class="manage-stat"><span>출장</span><b>${c.hasTrip && c.tripRate ? formatWon(c.tripRate) : "—"}</b></div>
+          <div class="manage-stat"><span>월급날</span><b>${c.paydayEnabled ? c.payday + "일" : "—"}</b></div>
+          <div class="manage-stat"><span>세금</span><b>${c.paydayEnabled ? (c.taxType === "business" ? "부가세 10%" : "3.3%") : "—"}</b></div>
+        </div>
         <div class="manage-item-actions">
           <button type="button" class="manage-btn" data-action="rate">단가 설정</button>
           <button type="button" class="manage-btn" data-action="payday">월급날 설정</button>
@@ -1259,9 +1318,21 @@
     if (slideDir === 1) el.classList.add("slide-in-right");
     else if (slideDir === -1) el.classList.add("slide-in-left");
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-    const titles = { input: "공수체크", month: "월별현황", stats: "전체통계", companies: "업체관리", settings: "설정", guide: "기능설명" };
-    document.getElementById("header-title").textContent = titles[view];
     renderCurrentView();
+    updateHeader();
+  }
+
+  // Input tab: the month is the page title. Month tab: title + month stepper. Others: title only.
+  function updateHeader() {
+    const titles = { input: "공수체크", month: "월별현황", stats: "전체통계", companies: "업체관리", settings: "설정", guide: "기능설명" };
+    const hasNav = currentView === "input" || currentView === "month";
+    document.getElementById("header-title").textContent =
+      currentView === "input" ? monthShort(calendarState.ym) : titles[currentView];
+    document.getElementById("hdr-prev").style.display = hasNav ? "" : "none";
+    document.getElementById("hdr-next").style.display = hasNav ? "" : "none";
+    const label = document.getElementById("header-month-label");
+    label.style.display = currentView === "month" ? "" : "none";
+    label.textContent = currentView === "month" ? monthShort(monthState.ym) : "";
   }
 
   // ---------- back-button-aware modal stack ----------
@@ -1445,8 +1516,12 @@
     window.addEventListener("focus", checkDayChange);
     setInterval(checkDayChange, 60000);
 
-    document.getElementById("cal-prev").addEventListener("click", () => { calendarState.ym = shiftMonth(calendarState.ym, -1); renderCalendar(); });
-    document.getElementById("cal-next").addEventListener("click", () => { calendarState.ym = shiftMonth(calendarState.ym, 1); renderCalendar(); });
+    const shiftHeaderMonth = (delta) => {
+      if (currentView === "input") { calendarState.ym = shiftMonth(calendarState.ym, delta); renderCalendar(); }
+      else if (currentView === "month") { monthState.ym = shiftMonth(monthState.ym, delta); renderMonth(); }
+    };
+    document.getElementById("hdr-prev").addEventListener("click", () => shiftHeaderMonth(-1));
+    document.getElementById("hdr-next").addEventListener("click", () => shiftHeaderMonth(1));
 
     document.getElementById("gongsu-minus").addEventListener("click", () => adjustGongsu("input-gongsu", -getGongsuStep(), "gongsu-presets"));
     document.getElementById("gongsu-plus").addEventListener("click", () => adjustGongsu("input-gongsu", getGongsuStep(), "gongsu-presets"));
@@ -1467,8 +1542,6 @@
       renderInputSummary();
     });
 
-    document.getElementById("month-prev").addEventListener("click", () => { monthState.ym = shiftMonth(monthState.ym, -1); renderMonth(); });
-    document.getElementById("month-next").addEventListener("click", () => { monthState.ym = shiftMonth(monthState.ym, 1); renderMonth(); });
     document.getElementById("month-amount-toggle").addEventListener("click", () => {
       monthAmountView = !monthAmountView;
       renderMonth();
