@@ -4,7 +4,12 @@
   const STORAGE_COMPANIES = "gongsu_companies_v1";
   const STORAGE_RECORDS = "gongsu_records_v1";
   const STORAGE_SETTINGS = "gongsu_settings_v1";
-  const DEFAULT_SETTINGS = { theme: "light", gongsuStep: 0.5, defaultGongsu: 1 };
+  const DEFAULT_SETTINGS = {
+    gongsuStep: 0.5, defaultGongsu: 1,
+    bg: "#FAF7F0", card: "#2B2823", cellShape: "round", markStyle: "badge",
+    sat: "#1D4ED8", sun: "#B91C1C", border: "thin",
+  };
+  const APPEARANCE_KEYS = ["bg", "card", "cellShape", "markStyle", "sat", "sun", "border"];
   const PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#4f46e5"];
   const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -111,8 +116,14 @@
   function saveRecords(list) { localStorage.setItem(STORAGE_RECORDS, JSON.stringify(list)); }
   function getCompanyById(id) { return loadCompanies().find((c) => c.id === id); }
 
+  // The old light/dark toggle (`theme`) is now just a dark background colour.
+  function normalizeSettings(raw) {
+    const s = Object.assign({}, DEFAULT_SETTINGS, raw || {});
+    if (!(raw && raw.bg) && raw && raw.theme === "dark") s.bg = "#1C1A15";
+    return s;
+  }
   function loadSettings() {
-    try { return Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(STORAGE_SETTINGS)) || {}); }
+    try { return normalizeSettings(JSON.parse(localStorage.getItem(STORAGE_SETTINGS))); }
     catch (e) { return Object.assign({}, DEFAULT_SETTINGS); }
   }
   function saveSettings(s) { localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(s)); }
@@ -125,8 +136,51 @@
     document.getElementById("input-gongsu").value = getDefaultGongsu();
     updateGongsuPresetHighlight("gongsu-presets", "input-gongsu");
   }
+  // ---------- appearance (colours, calendar style, borders) ----------
+  function hexRgb(hex) {
+    const h = String(hex || "#000000").replace("#", "");
+    return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+  }
+  function hexLum(hex) { const c = hexRgb(hex); return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; }
+  function relLum(hex) {
+    const c = hexRgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  // Text colour (dark ink or white) with the better contrast on the given background.
+  function inkOn(hex) {
+    const l = relLum(hex);
+    return (l + 0.05) / (relLum("#2B2823") + 0.05) >= 1.05 / (l + 0.05) ? "#2B2823" : "#FFFFFF";
+  }
+  function liftHex(hex) {
+    return "rgb(" + hexRgb(hex).map((v) => Math.round(v + (255 - v) * 0.45)).join(",") + ")";
+  }
   function applyTheme() {
-    document.documentElement.setAttribute("data-theme", loadSettings().theme);
+    const s = loadSettings();
+    const root = document.documentElement;
+    const dark = hexLum(s.bg) < 0.45;
+    const fg = dark ? "#ECE6D6" : "#2B2823";
+    const line = dark ? "#4A4436" : "#D9D2C3";
+    const strong = s.border === "thick" || s.border === "shadow";
+    const set = (k, v) => root.style.setProperty(k, v);
+    root.setAttribute("data-theme", dark ? "dark" : "light");
+    root.setAttribute("data-border", s.border);
+    root.setAttribute("data-cell-shape", s.cellShape);
+    root.setAttribute("data-mark", s.markStyle);
+    set("--bg", s.bg);
+    set("--text", fg);
+    set("--card-bg", dark ? "#262319" : "#FFFFFF");
+    set("--surface-bg", dark ? "#2D2A1F" : "#FFFFFF");
+    set("--border", strong ? fg : line);
+    set("--line", line);
+    set("--shadow-color", s.border === "shadow" ? fg : "transparent");
+    set("--emphasis-bg", s.card);
+    set("--emphasis-text", inkOn(s.card));
+    set("--emphasis-accent", inkOn(s.card) === "#FFFFFF" ? "#BDD0EC" : "#2B2823");
+    set("--nav-bg", s.card);
+    set("--sat", dark ? liftHex(s.sat) : s.sat);
+    set("--sun", dark ? liftHex(s.sun) : s.sun);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", s.bg);
   }
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -754,10 +808,14 @@
     renderCalendarCompanyFilter();
     document.getElementById("cal-month-label").textContent = formatMonthLabel(calendarState.ym);
     const sumsByDate = new Map();
+    const companiesByDate = new Map();
     loadRecords().forEach((r) => {
       if (calendarState.filterCompanyId && r.companyId !== calendarState.filterCompanyId) return;
       sumsByDate.set(r.date, (sumsByDate.get(r.date) || 0) + r.gongsu);
+      if (!companiesByDate.has(r.date)) companiesByDate.set(r.date, new Set());
+      companiesByDate.get(r.date).add(r.companyId);
     });
+    const multiColor = loadSettings().card;
 
     const container = document.getElementById("calendar-grid");
     container.innerHTML = "";
@@ -776,8 +834,17 @@
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = classes.join(" ");
       const sum = sumsByDate.get(date);
+      if (sum) {
+        // One company that day -> its colour; several -> the summary-card colour.
+        const ids = [...companiesByDate.get(date)];
+        const company = ids.length === 1 ? getCompanyById(ids[0]) : null;
+        const markColor = company ? company.color : multiColor;
+        classes.push("has-rec");
+        btn.style.setProperty("--mark", markColor);
+        btn.style.setProperty("--mark-ink", inkOn(markColor));
+      }
+      btn.className = classes.join(" ");
       btn.innerHTML = `
         <span class="cell-day-num">${d.getDate()}</span>
         ${holidayLabel ? `<span class="cell-holiday-label">${escapeHtml(holidayLabel)}</span>` : ""}
@@ -1041,11 +1108,47 @@
     saveSettings(settings);
   }
 
+  // Sample month (real September figures from the store listing) drawn with the same
+  // classes as the real calendar, so style changes show up here instantly.
+  function renderSettingsPreview() {
+    const grid = document.getElementById("settings-preview");
+    if (!grid) return;
+    const data = { "9-2": ["#C2410C", "1"], "9-3": ["#1D4ED8", "1.5"], "9-4": ["#1D4ED8", "1"] };
+    const holidays = { "9-24": "추석", "9-25": "추석", "9-26": "추석" };
+    grid.innerHTML = "";
+    for (let i = 0; i < 28; i++) {
+      const d = new Date(2026, 7, 30 + i);
+      const key = (d.getMonth() + 1) + "-" + d.getDate();
+      const dow = i % 7;
+      const rec = data[key];
+      const classes = ["calendar-cell", "preview-cell"];
+      if (d.getMonth() !== 8) classes.push("out-month");
+      if (dow === 0) classes.push("sunday");
+      if (dow === 6) classes.push("saturday");
+      if (holidays[key]) classes.push("holiday");
+      if (key === "9-4") classes.push("selected");
+      if (rec) classes.push("has-rec");
+      const el = document.createElement("div");
+      el.className = classes.join(" ");
+      if (rec) { el.style.setProperty("--mark", rec[0]); el.style.setProperty("--mark-ink", inkOn(rec[0])); }
+      el.innerHTML = `<span class="cell-day-num">${d.getDate()}</span>` +
+        (holidays[key] ? `<span class="cell-holiday-label">${holidays[key]}</span>` : "") +
+        (rec ? `<span class="cell-gongsu-badge">${rec[1]}</span>` : "");
+      grid.appendChild(el);
+    }
+  }
+
   function renderSettingsTab() {
     const settings = loadSettings();
-    document.querySelectorAll(".theme-option").forEach((btn) => {
-      btn.classList.toggle("selected", btn.dataset.theme === settings.theme);
+    document.querySelectorAll("[data-setting]").forEach((group) => {
+      const value = String(settings[group.dataset.setting]).toLowerCase();
+      group.querySelectorAll("[data-value]").forEach((b) => {
+        b.classList.toggle("selected", b.dataset.value.toLowerCase() === value);
+      });
+      const picker = group.querySelector('input[type="color"]');
+      if (picker) picker.value = settings[group.dataset.setting];
     });
+    renderSettingsPreview();
     document.querySelectorAll(".gongsu-step-option").forEach((btn) => {
       btn.classList.toggle("selected", parseFloat(btn.dataset.step) === settings.gongsuStep);
     });
@@ -1126,7 +1229,7 @@
       if (!confirm("현재 기기의 모든 데이터를 이 백업 파일 내용으로 덮어씁니다. 계속할까요?")) return;
       saveCompanies(data.companies);
       saveRecords(data.records);
-      if (data.settings) saveSettings(Object.assign({}, DEFAULT_SETTINGS, data.settings));
+      if (data.settings) saveSettings(normalizeSettings(data.settings));
       applyTheme();
       refreshGongsuStepLabels();
       renderGongsuPresets("gongsu-presets", "input-gongsu");
@@ -1216,16 +1319,6 @@
     if (!fromPopstate) popModalState();
   }
 
-  // ---------- side menu ----------
-  function openSideMenu() {
-    document.getElementById("side-menu-overlay").classList.add("active");
-    pushModalState(() => closeSideMenu(true));
-  }
-  function closeSideMenu(fromPopstate) {
-    document.getElementById("side-menu-overlay").classList.remove("active");
-    if (!fromPopstate) popModalState();
-  }
-
   // ---------- init ----------
   function init() {
     protectData();
@@ -1269,22 +1362,8 @@
 
     document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
 
-    document.getElementById("menu-btn").addEventListener("click", openSideMenu);
-    document.getElementById("side-menu-overlay").addEventListener("click", (e) => {
-      if (e.target.id === "side-menu-overlay") closeSideMenu();
-    });
-    document.getElementById("menu-home-btn").addEventListener("click", () => {
-      closeSideMenu();
-      switchView("input");
-    });
-    document.getElementById("menu-guide-btn").addEventListener("click", () => {
-      closeSideMenu();
-      switchView("guide");
-    });
-    document.getElementById("menu-settings-btn").addEventListener("click", () => {
-      closeSideMenu();
-      switchView("settings");
-    });
+    document.getElementById("settings-btn").addEventListener("click", () => switchView("settings"));
+    document.getElementById("open-guide-btn").addEventListener("click", () => switchView("guide"));
 
     window.addEventListener("popstate", () => {
       if (modalStack.length === 0) return;
@@ -1292,14 +1371,27 @@
       closeFn();
     });
 
-    document.querySelectorAll(".theme-option").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const s = loadSettings();
-        s.theme = btn.dataset.theme;
-        saveSettings(s);
+    document.querySelectorAll("[data-setting]").forEach((group) => {
+      const key = group.dataset.setting;
+      const update = (value) => {
+        const st = loadSettings();
+        st[key] = value;
+        saveSettings(st);
         applyTheme();
         renderSettingsTab();
-      });
+        renderCalendar();
+      };
+      group.querySelectorAll("[data-value]").forEach((b) => b.addEventListener("click", () => update(b.dataset.value)));
+      const picker = group.querySelector('input[type="color"]');
+      if (picker) picker.addEventListener("input", (e) => update(e.target.value.toUpperCase()));
+    });
+    document.getElementById("reset-appearance-btn").addEventListener("click", () => {
+      const st = loadSettings();
+      APPEARANCE_KEYS.forEach((k) => { st[k] = DEFAULT_SETTINGS[k]; });
+      saveSettings(st);
+      applyTheme();
+      renderSettingsTab();
+      renderCalendar();
     });
     document.querySelectorAll(".gongsu-step-option").forEach((btn) => {
       btn.addEventListener("click", () => {
