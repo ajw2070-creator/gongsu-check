@@ -1315,12 +1315,7 @@
 
   function refreshArchiveNav() {
     const years = getPastYears();
-    const btn = document.getElementById("nav-archive");
-    btn.style.display = years.length ? "" : "none";
-    if (years.length) {
-      if (!years.includes(archiveState.year)) archiveState.year = years[0];
-      btn.querySelector("span").textContent = `${years[0]} 공수표`;
-    }
+    if (years.length && !years.includes(archiveState.year)) archiveState.year = years[0];
     return years;
   }
 
@@ -1391,11 +1386,6 @@
   }
 
   function switchView(view, slideDir) {
-    // Opening the sheet tab always lands on the year its label names (the latest past year).
-    if (view === "archive" && currentView !== "archive") {
-      const latest = getPastYears()[0];
-      if (latest) archiveState.year = latest;
-    }
     currentView = view;
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("active", "slide-in-right", "slide-in-left"));
     const el = document.getElementById("view-" + view);
@@ -1446,17 +1436,41 @@
   }
 
   // ---------- edge-swipe tab switching ----------
-  function getTabOrder() {
-    const order = ["input", "month", "stats", "companies"];
-    if (document.getElementById("nav-archive").style.display !== "none") order.push("archive");
-    return order;
-  }
+  const TAB_ORDER = ["input", "month", "stats", "companies"];
   function switchToAdjacentTab(direction) {
-    const order = getTabOrder();
+    const order = TAB_ORDER;
     const idx = order.indexOf(currentView);
     if (idx === -1) return;
     const nextIdx = (idx + direction + order.length) % order.length;
     switchView(order[nextIdx], direction);
+  }
+
+  // ---------- side menu ----------
+  // The ☰ menu lists one "<year> 공수표" entry per earlier year that still has records.
+  function renderSideMenuYears() {
+    const box = document.getElementById("side-menu-years");
+    box.innerHTML = "";
+    getPastYears().forEach((y) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "side-menu-item";
+      b.innerHTML = `<svg class="side-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 13h4"/></svg>${y} 공수표`;
+      b.addEventListener("click", () => {
+        closeSideMenu();
+        archiveState.year = y;
+        switchView("archive");
+      });
+      box.appendChild(b);
+    });
+  }
+  function openSideMenu() {
+    renderSideMenuYears();
+    document.getElementById("side-menu-overlay").classList.add("active");
+    pushModalState(() => closeSideMenu(true));
+  }
+  function closeSideMenu(fromPopstate) {
+    document.getElementById("side-menu-overlay").classList.remove("active");
+    if (!fromPopstate) popModalState();
   }
 
   // ---------- edit modal ----------
@@ -1524,6 +1538,13 @@
 
     document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
 
+    document.getElementById("menu-btn").addEventListener("click", openSideMenu);
+    document.getElementById("side-menu-overlay").addEventListener("click", (e) => {
+      if (e.target.id === "side-menu-overlay") closeSideMenu();
+    });
+    document.getElementById("menu-home-btn").addEventListener("click", () => { closeSideMenu(); switchView("input"); });
+    document.getElementById("menu-guide-btn").addEventListener("click", () => { closeSideMenu(); switchView("guide"); });
+    document.getElementById("menu-settings-btn").addEventListener("click", () => { closeSideMenu(); switchView("settings"); });
     document.getElementById("settings-btn").addEventListener("click", () => switchView("settings"));
     document.getElementById("archive-amount-toggle").addEventListener("click", () => {
       archiveState.amountView = !archiveState.amountView;
