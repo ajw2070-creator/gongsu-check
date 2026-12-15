@@ -95,15 +95,19 @@
   };
 
   // ---------- storage ----------
-  function loadCompanies() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_COMPANIES)) || []; }
-    catch (e) { return []; }
+  // A corrupt value would otherwise read as [] and be overwritten by the next save,
+  // so keep a copy of the raw text under "<key>_corrupt" first.
+  function readList(key) {
+    const raw = localStorage.getItem(key);
+    try { return JSON.parse(raw) || []; }
+    catch (e) {
+      try { localStorage.setItem(key + "_corrupt", raw); } catch (_) {}
+      return [];
+    }
   }
+  function loadCompanies() { return readList(STORAGE_COMPANIES); }
   function saveCompanies(list) { localStorage.setItem(STORAGE_COMPANIES, JSON.stringify(list)); }
-  function loadRecords() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_RECORDS)) || []; }
-    catch (e) { return []; }
-  }
+  function loadRecords() { return readList(STORAGE_RECORDS); }
   function saveRecords(list) { localStorage.setItem(STORAGE_RECORDS, JSON.stringify(list)); }
   function getCompanyById(id) { return loadCompanies().find((c) => c.id === id); }
 
@@ -236,12 +240,12 @@
 
   // ---------- toast ----------
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms = 1800) {
     const el = document.getElementById("toast");
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+    toastTimer = setTimeout(() => el.classList.remove("show"), ms);
   }
 
   // ---------- state ----------
@@ -1092,7 +1096,22 @@
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    localStorage.setItem(BACKUP_KEY, String(Date.now()));
     toast("백업 파일을 저장했습니다");
+  }
+
+  // Data lives only in this browser's storage; ask the browser not to evict it, and
+  // nudge the user (at most monthly) to export a backup file if they have records but no recent backup.
+  const BACKUP_KEY = "gongsu_last_backup";
+  const NAG_KEY = "gongsu_last_backup_nag";
+  function protectData() {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    const DAY = 86400000, now = Date.now();
+    const lastBackup = Number(localStorage.getItem(BACKUP_KEY)) || 0;
+    const lastNag = Number(localStorage.getItem(NAG_KEY)) || 0;
+    if (!loadRecords().length || now - lastBackup < 30 * DAY || now - lastNag < 30 * DAY) return;
+    localStorage.setItem(NAG_KEY, String(now));
+    setTimeout(() => toast("데이터 보호를 위해 설정에서 백업 파일을 저장해 두세요", 5000), 1500);
   }
 
   function importAllData(file) {
@@ -1209,6 +1228,7 @@
 
   // ---------- init ----------
   function init() {
+    protectData();
     applyTheme();
     renderGongsuPresets("gongsu-presets", "input-gongsu");
     refreshGongsuStepLabels();
